@@ -1,0 +1,329 @@
+import React, { useState, useEffect } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, addDoc, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { CheckCircle2, XCircle, User, Send, Award, List, ChevronLeft } from 'lucide-react';
+
+// 1. Inisialisasi Firebase (Di luar komponen utama)
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'kehadiran-maka-2026';
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [nama, setNama] = useState('');
+  const [status, setStatus] = useState(null); // 'hadir' atau 'tidak_hadir'
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [view, setView] = useState('form'); // 'form' atau 'list'
+  const [senaraiKehadiran, setSenaraiKehadiran] = useState([]);
+  const [error, setError] = useState('');
+
+  // 2. Pengesahan Pengguna (Authentication)
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Ralat pengesahan:", err);
+        setError("Gagal menyambung ke sistem. Sila cuba lagi.");
+      }
+    };
+    initAuth();
+
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // 3. Mengambil data dari Firestore
+  useEffect(() => {
+    if (!user) return;
+
+    const kehadiranRef = collection(db, 'artifacts', appId, 'public', 'data', 'kehadiran');
+    
+    // Kita ambil semua data dan susun di memori mengikut peraturan
+    const unsubscribe = onSnapshot(kehadiranRef, 
+      (snapshot) => {
+        const senarai = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        
+        // Susun mengikut masa (terbaru di atas)
+        senarai.sort((a, b) => b.timestamp - a.timestamp);
+        setSenaraiKehadiran(senarai);
+      },
+      (err) => {
+        console.error("Ralat mengambil data:", err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // 4. Fungsi menghantar borang
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!nama.trim()) {
+      setError("Sila masukkan nama anda.");
+      return;
+    }
+    if (!status) {
+      setError("Sila pilih status kehadiran anda.");
+      return;
+    }
+    if (!user) {
+      setError("Sistem sedang dimuatkan, sila tunggu sebentar.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError('');
+
+    try {
+      const kehadiranRef = collection(db, 'artifacts', appId, 'public', 'data', 'kehadiran');
+      await addDoc(kehadiranRef, {
+        nama: nama.trim(),
+        status: status,
+        userId: user.uid,
+        timestamp: Date.now()
+      });
+      
+      setIsSubmitted(true);
+      setNama('');
+      setStatus(null);
+    } catch (err) {
+      console.error("Ralat menghantar data:", err);
+      setError("Gagal menghantar pengesahan. Sila cuba lagi.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Corak anyaman Songket (SVG Data URI) untuk latar belakang
+  const songketPattern = {
+    backgroundImage: `url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20 0L40 20L20 40L0 20L20 0ZM20 4L4 20L20 36L36 20L20 4Z' fill='%239F7AEA' fill-opacity='0.15' fill-rule='evenodd'/%3E%3C/svg%3E")`,
+    backgroundColor: '#F3E8FF' // ungu muda (purple-100)
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center p-4 relative font-sans" style={songketPattern}>
+      
+      {/* Container Utama */}
+      <div className="max-w-lg w-full bg-white/95 backdrop-blur-sm rounded-3xl shadow-2xl overflow-hidden border border-purple-200 relative z-10">
+        
+        {/* Header Emas & Ungu */}
+        <div className="bg-gradient-to-r from-purple-800 to-purple-600 p-8 text-center relative overflow-hidden">
+          {/* Corak hiasan header */}
+          <div className="absolute top-0 left-0 w-full h-full opacity-10" style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg width='20' height='20' viewBox='0 0 20 20' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='2' cy='2' r='2' fill='%23FBBF24'/%3E%3C/svg%3E")`}}></div>
+          
+          <Award className="w-16 h-16 text-yellow-400 mx-auto mb-4 relative z-10" />
+          <h1 className="text-2xl md:text-3xl font-bold text-white mb-2 font-serif tracking-wide relative z-10">
+            Pengesahan Kehadiran
+          </h1>
+          <p className="text-purple-200 text-sm md:text-base font-medium relative z-10">
+            Majlis Anugerah Kecemerlangan Akademik 2026
+          </p>
+        </div>
+
+        <div className="p-6 md:p-8">
+          {error && (
+            <div className="mb-6 p-4 bg-red-50 border-l-4 border-red-500 text-red-700 rounded-md text-sm">
+              {error}
+            </div>
+          )}
+
+          {view === 'form' ? (
+            isSubmitted ? (
+              // Paparan Berjaya
+              <div className="text-center py-8 animate-fade-in">
+                <div className="inline-flex items-center justify-center w-20 h-20 bg-purple-100 rounded-full mb-6">
+                  <CheckCircle2 className="w-10 h-10 text-purple-600" />
+                </div>
+                <h2 className="text-2xl font-bold text-purple-900 mb-2">Terima Kasih!</h2>
+                <p className="text-gray-600 mb-8">Pengesahan kehadiran anda telah direkodkan ke dalam sistem.</p>
+                <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                  <button 
+                    onClick={() => setIsSubmitted(false)}
+                    className="px-6 py-2.5 bg-purple-100 hover:bg-purple-200 text-purple-700 font-semibold rounded-xl transition-colors duration-200"
+                  >
+                    Hantar Lagi
+                  </button>
+                  <button 
+                    onClick={() => setView('list')}
+                    className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-xl transition-colors duration-200 shadow-lg shadow-purple-200"
+                  >
+                    Lihat Senarai
+                  </button>
+                </div>
+              </div>
+            ) : (
+              // Borang Kehadiran
+              <form onSubmit={handleSubmit} className="space-y-6">
+                <div>
+                  <label htmlFor="nama" className="block text-sm font-semibold text-purple-900 mb-2">
+                    Nama Penuh Pelajar
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                      <User className="h-5 w-5 text-purple-400" />
+                    </div>
+                    <input
+                      type="text"
+                      id="nama"
+                      value={nama}
+                      onChange={(e) => setNama(e.target.value.toUpperCase())}
+                      className="block w-full pl-10 pr-3 py-3 border border-purple-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 bg-purple-50/50 text-purple-900 font-medium placeholder-purple-300 transition-all"
+                      placeholder="TAIP NAMA ANDA DI SINI"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-purple-900 mb-3">
+                    Pengesahan Kehadiran
+                  </label>
+                  <div className="grid grid-cols-2 gap-4">
+                    {/* Butang Hadir */}
+                    <button
+                      type="button"
+                      onClick={() => setStatus('hadir')}
+                      className={`relative flex flex-col items-center justify-center p-4 rounded-xl border-2 transition-all duration-200 ${
+                        status === 'hadir' 
+                          ? 'border-purple-600 bg-purple-50 shadow-md scale-[1.02]' 
+                          : 'border-gray-200 hover:border-purple-300 bg-white hover:bg-purple-50/50'
+                      }`}
+                    >
+                      <CheckCircle2 className={`w-8 h-8 mb-2 ${status === 'hadir' ? 'text-purple-600' : 'text-gray-400'}`} />
+                      <span className={`font-bold ${status === 'hadir' ? 'text-purple-700' : 'text-gray-500'}`}>Hadir</span>
+                    </button>
+
+                    {/* Butang Tidak Hadir */}
+                    <button
+                      type="button"
+                      onClick={() => setStatus('tidak_hadir')}
+                      className={`relative flex flex-col items-center justify-center p-4 rounded-xl border-2 transition-all duration-200 ${
+                        status === 'tidak_hadir' 
+                          ? 'border-red-500 bg-red-50 shadow-md scale-[1.02]' 
+                          : 'border-gray-200 hover:border-red-200 bg-white hover:bg-red-50/50'
+                      }`}
+                    >
+                      <XCircle className={`w-8 h-8 mb-2 ${status === 'tidak_hadir' ? 'text-red-500' : 'text-gray-400'}`} />
+                      <span className={`font-bold ${status === 'tidak_hadir' ? 'text-red-600' : 'text-gray-500'}`}>Tidak Hadir</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-4">
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || !user}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-gradient-to-r from-purple-600 to-purple-800 hover:from-purple-700 hover:to-purple-900 text-white rounded-xl font-bold shadow-lg shadow-purple-300 transform transition hover:-translate-y-0.5 disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none"
+                  >
+                    {isSubmitting ? (
+                      <span className="flex items-center gap-2">
+                        <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Menyimpan...
+                      </span>
+                    ) : (
+                      <>
+                        <Send className="w-5 h-5" />
+                        Hantar Pengesahan
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )
+          ) : (
+            // Paparan Senarai Kehadiran
+            <div className="animate-fade-in">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-xl font-bold text-purple-900 flex items-center gap-2">
+                  <List className="w-6 h-6 text-purple-600" />
+                  Senarai Terkini
+                </h2>
+                <button 
+                  onClick={() => setView('form')}
+                  className="p-2 text-gray-500 hover:text-purple-700 hover:bg-purple-50 rounded-full transition"
+                  title="Kembali ke Borang"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+              </div>
+
+              <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
+                {senaraiKehadiran.length === 0 ? (
+                  <p className="text-center text-gray-500 py-8 italic">Belum ada rekod kehadiran.</p>
+                ) : (
+                  senaraiKehadiran.map((rekod) => (
+                    <div key={rekod.id} className="flex items-center justify-between p-3 bg-gray-50 border border-gray-100 rounded-lg hover:border-purple-200 transition">
+                      <div className="flex items-center gap-3">
+                        <div className={`p-2 rounded-full ${rekod.status === 'hadir' ? 'bg-purple-100 text-purple-600' : 'bg-red-100 text-red-500'}`}>
+                          {rekod.status === 'hadir' ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                        </div>
+                        <span className="font-semibold text-gray-800 text-sm">{rekod.nama}</span>
+                      </div>
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${rekod.status === 'hadir' ? 'bg-purple-100 text-purple-700' : 'bg-red-100 text-red-700'}`}>
+                        {rekod.status === 'hadir' ? 'Hadir' : 'Tidak Hadir'}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="bg-purple-50 p-4 border-t border-purple-100 text-center">
+          <p className="text-xs text-purple-400 font-medium">
+            &copy; 2026 Sistem Pendaftaran MAKA
+            {view === 'form' && (
+              <button onClick={() => setView('list')} className="ml-2 text-purple-600 hover:underline">
+                Lihat Senarai
+              </button>
+            )}
+          </p>
+        </div>
+      </div>
+      
+      {/* CSS Stylesheet tambahan untuk animasi & scrollbar */}
+      <style dangerouslySetInnerHTML={{__html: `
+        .animate-fade-in {
+          animation: fadeIn 0.4s ease-out forwards;
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: #f3f4f6;
+          border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #d8b4fe;
+          border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #c084fc;
+        }
+      `}} />
+    </div>
+  );
+}
